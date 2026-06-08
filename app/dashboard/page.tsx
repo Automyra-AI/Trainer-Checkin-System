@@ -31,7 +31,7 @@ const MANUAL_TYPES: Array<{ value: Exclude<CheckInType, "qr_checkin">; label: st
   { value: "no_show", label: "No show" }
 ];
 
-type ClientSort = "az" | "za" | "newest";
+type ClientSort = "az" | "za" | "newest" | "sessions-high" | "sessions-low";
 
 function entryTypeLabel(type: CheckInType) {
   return MANUAL_TYPES.find((item) => item.value === type)?.label ?? "QR check-in";
@@ -215,6 +215,12 @@ export default function DashboardPage() {
     return [...clients].sort((first, second) => {
       if (clientSort === "newest") {
         return new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime();
+      }
+
+      if (clientSort === "sessions-high" || clientSort === "sessions-low") {
+        const diff = second.remainingSessions - first.remainingSessions;
+        if (diff !== 0) return clientSort === "sessions-high" ? diff : -diff;
+        return first.name.localeCompare(second.name, undefined, { sensitivity: "base", numeric: true });
       }
 
       const direction = clientSort === "az" ? 1 : -1;
@@ -514,6 +520,8 @@ export default function DashboardPage() {
                       <option value="az">A-Z</option>
                       <option value="za">Z-A</option>
                       <option value="newest">Newest</option>
+                      <option value="sessions-low">Sessions left (low to high)</option>
+                      <option value="sessions-high">Sessions left (high to low)</option>
                     </select>
                   </label>
                 </div>
