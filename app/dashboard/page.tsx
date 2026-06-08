@@ -146,6 +146,7 @@ export default function DashboardPage() {
   const [manualTime, setManualTime] = useState(() => timeInputValue());
   const [manualType, setManualType] = useState<Exclude<CheckInType, "qr_checkin">>("manual_session");
   const [manualError, setManualError] = useState("");
+  const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
 
   const load = async (tokenOverride?: string) => {
     try {
@@ -190,6 +191,22 @@ export default function DashboardPage() {
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [manualModalOpen, busy]);
+
+  useEffect(() => {
+    if (!mobileSessionsOpen) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileSessionsOpen(false);
+    };
+
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [mobileSessionsOpen]);
 
   const filteredClients = useMemo(() => {
     const normalizedQuery = query.toLowerCase();
@@ -509,6 +526,7 @@ export default function DashboardPage() {
                         setEditName(client.name);
                         setEditTotalSessions(String(client.totalSessions));
                         setEditRemainingSessions(String(client.remainingSessions));
+                        setMobileSessionsOpen(true);
                       }}
                       className={`w-full rounded-md px-3 py-3 text-left transition ${selected?.clientId === client.clientId ? "bg-black text-white shadow-sm ring-1 ring-black" : "bg-white ring-1 ring-transparent hover:bg-red-50 hover:ring-red-100"}`}
                     >
@@ -578,6 +596,16 @@ export default function DashboardPage() {
               onTypeChange={setManualType}
               onClose={() => !busy && setManualModalOpen(false)}
               onSubmit={submitManualEntry}
+            />
+
+            <MobileSessionsDialog
+              client={selected}
+              history={selectedHistory}
+              open={mobileSessionsOpen}
+              busy={busy}
+              onClose={() => setMobileSessionsOpen(false)}
+              onManualEntry={openManualEntry}
+              onDeleteEntry={deleteCheckInEntry}
             />
           </>
         )}
@@ -690,6 +718,164 @@ function ManualEntryDialog({
               {busy ? "Adding..." : "Add entry"}
             </Button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MobileSessionsDialog({
+  client,
+  history,
+  open,
+  busy,
+  onClose,
+  onManualEntry,
+  onDeleteEntry
+}: {
+  client: Client | null;
+  history: CheckIn[];
+  open: boolean;
+  busy: boolean;
+  onClose: () => void;
+  onManualEntry: () => void;
+  onDeleteEntry: (entry: CheckIn) => void;
+}) {
+  if (!open || !client) return null;
+
+  const completedCount = history.filter(
+    (entry) => entry.type === "qr_checkin" || entry.type === "manual_session"
+  ).length;
+  const lateCancelCount = history.filter((entry) => entry.type === "late_cancel").length;
+  const noShowCount = history.filter((entry) => entry.type === "no_show").length;
+  const lastSession = history[0];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm lg:items-center lg:p-6"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-sessions-title"
+        className="flex h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/10 lg:h-auto lg:max-h-[85vh] lg:max-w-2xl lg:rounded-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="shrink-0 bg-black px-5 pb-5 pt-4 text-white">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/30 lg:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-red-200">Session history</p>
+              <h2 id="mobile-sessions-title" className="mt-1 truncate text-lg font-semibold">
+                {client.name}
+              </h2>
+              <p className="mt-1 text-xs text-white/60">
+                {client.status === "active" ? "Active QR access" : "QR access disabled"}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close session history"
+              className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-md bg-white/10 text-white transition hover:bg-white/15"
+              onClick={onClose}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <MiniMetric label="Completed" value={completedCount} accent />
+            <MiniMetric label="Remaining" value={client.remainingSessions} />
+            <MiniMetric label="Package" value={client.totalSessions} />
+          </div>
+          {(lateCancelCount > 0 || noShowCount > 0) && (
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              {lateCancelCount > 0 && (
+                <span className="rounded-full bg-white/10 px-3 py-1 ring-1 ring-white/15">
+                  Late cancels: {lateCancelCount}
+                </span>
+              )}
+              {noShowCount > 0 && (
+                <span className="rounded-full bg-white/10 px-3 py-1 ring-1 ring-white/15">
+                  No shows: {noShowCount}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="shrink-0 border-b border-line bg-white px-5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase text-slate-500">Last session</p>
+              <p className="mt-1 truncate text-sm font-semibold text-ink">
+                {lastSession
+                  ? `${formatDate(lastSession.timestamp)} at ${formatTime(lastSession.timestamp)}`
+                  : "No sessions yet"}
+              </p>
+            </div>
+            <Button variant="ghost" disabled={busy} onClick={onManualEntry}>
+              <CalendarPlus className="h-4 w-4" />Add
+            </Button>
+          </div>
+        </div>
+
+        <div className="scroll-panel min-h-0 flex-1 space-y-2 overflow-y-auto bg-gradient-to-b from-red-50/40 via-white to-white p-4">
+          {history.length === 0 && (
+            <div className="grid min-h-48 place-items-center rounded-lg border border-dashed border-line bg-white p-6 text-center">
+              <div>
+                <Fingerprint className="mx-auto h-9 w-9 text-slate-300" />
+                <p className="mt-3 text-sm font-medium text-ink">No sessions yet</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Sessions will appear here once {client.name} starts checking in.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {history.map((entry) => {
+            const isCompleted = entry.type === "qr_checkin" || entry.type === "manual_session";
+            return (
+              <div
+                key={`${entry.timestamp}-${entry.type}-${entry.manualOverride}`}
+                className={`rounded-lg border-l-4 bg-white p-4 shadow-sm ring-1 ring-line ${
+                  isCompleted ? "border-l-[#C00000]" : "border-l-slate-300"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-ink">{entryTypeLabel(entry.type)}</p>
+                      {isCompleted && (
+                        <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-red-600 ring-1 ring-red-100">
+                          Completed
+                        </span>
+                      )}
+                      {entry.manualOverride && (
+                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 ring-1 ring-zinc-200">
+                          Manual
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {formatDate(entry.timestamp)} at {formatTime(entry.timestamp)}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">{entry.sessionsRemaining} sessions left after this</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${entryTypeLabel(entry.type).toLowerCase()}`}
+                    className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                    disabled={busy}
+                    onClick={() => onDeleteEntry(entry)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
