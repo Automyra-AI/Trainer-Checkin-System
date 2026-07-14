@@ -275,7 +275,13 @@ async function deleteCheckInRows(rowNumbers: number[]) {
   );
 }
 
-export async function recalculateClientSessions(clientId: string) {
+// Refreshes the per-row "SessionsRemaining" audit column for a client's check-in
+// history. It intentionally does NOT touch the client's live remainingSessions
+// balance — that is a delta-based counter (debited on check-in, credited on
+// delete, editable by hand), not a value derived from totalSessions. Deriving it
+// here would wipe manual balances and floor to 0 whenever totalSessions is lower
+// than the logged check-in count (e.g. the default totalSessions of 0).
+export async function refreshCheckInHistory(clientId: string) {
   const targetClient = await getClient(clientId);
   if (!targetClient) return null;
 
@@ -311,7 +317,7 @@ export async function recalculateClientSessions(clientId: string) {
     );
   }
 
-  return updateClient(clientId, { remainingSessions });
+  return targetClient;
 }
 
 export async function deleteCheckIn(match: Pick<CheckIn, "clientId" | "timestamp" | "type" | "manualOverride">) {
@@ -327,7 +333,22 @@ export async function deleteCheckIn(match: Pick<CheckIn, "clientId" | "timestamp
   if (!target) return null;
 
   await deleteCheckInRows([target.rowNumber]);
-  await recalculateClientSessions(match.clientId);
+
+  // Credit the session back, mirroring how a check-in debits one. Cap at the
+  // package size only when a real package is set (totalSessions > 0); otherwise
+  // leave it uncapped so clients tracked without a package aren't floored to 0.
+  if (consumesSession(target.checkIn.type)) {
+    const client = await getClient(match.clientId);
+    if (client) {
+      const restored =
+        client.totalSessions > 0
+          ? Math.min(client.remainingSessions + 1, client.totalSessions)
+          : client.remainingSessions + 1;
+      await updateClient(match.clientId, { remainingSessions: restored });
+    }
+  }
+
+  await refreshCheckInHistory(match.clientId);
   return target.checkIn;
 }
 

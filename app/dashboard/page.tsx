@@ -57,6 +57,7 @@ function normalizeAdminToken(value: string) {
 
 async function readApi<T>(url: string, init?: RequestInit, tokenOverride?: string) {
   const response = await fetch(url, {
+    cache: "no-store",
     ...init,
     headers: { ...authHeaders(tokenOverride), ...(init?.headers ?? {}) }
   });
@@ -842,11 +843,11 @@ function MobileSessionsDialog({
             </div>
           )}
 
-          {history.map((entry) => {
+          {history.map((entry, index) => {
             const isCompleted = entry.type === "qr_checkin" || entry.type === "manual_session";
             return (
               <div
-                key={`${entry.timestamp}-${entry.type}-${entry.manualOverride}`}
+                key={`${entry.clientId}-${entry.timestamp}-${entry.type}-${index}`}
                 className={`rounded-lg border-l-4 bg-white p-4 shadow-sm ring-1 ring-line ${
                   isCompleted ? "border-l-[#C00000]" : "border-l-slate-300"
                 }`}
@@ -1000,7 +1001,7 @@ function LiveFeed({
           <AnimatePresence initial={false}>
             {entries.map((entry, index) => (
               <motion.div
-                key={`${entry.clientId}-${entry.timestamp}`}
+                key={`${entry.clientId}-${entry.timestamp}-${entry.type}-${index}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
@@ -1166,15 +1167,15 @@ function ClientDetail({
           <InfoTile icon={<CalendarDays />} label="Sessions left" value={`${client.remainingSessions} of ${client.totalSessions}`} />
         </div>
 
-        <div className="mt-6 flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 flex items-center justify-between">
+        <div className="mt-6 flex flex-col">
+          <div className="sticky top-0 z-10 -mx-4 flex items-center justify-between border-b border-line bg-white px-4 pb-2.5 pt-1 shadow-[0_6px_8px_-6px_rgba(0,0,0,0.12)] sm:-mx-5 sm:px-5">
             <h3 className="text-sm font-semibold text-ink">Session history</h3>
-            <span className="text-xs text-slate-500">{history.length} total</span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{history.length} total</span>
           </div>
-          <div className="scroll-panel history-scroll mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pb-2 pr-1">
+          <div className="mt-3 space-y-2 pb-2">
             {history.length === 0 && <p className="rounded-md bg-cloud px-3 py-3 text-sm text-slate-500">No sessions recorded yet.</p>}
-            {history.map((entry) => (
-              <div key={`${entry.timestamp}-${entry.manualOverride}`} className="rounded-md border-l-4 border-l-[#C00000] bg-white px-3 py-3 shadow-sm ring-1 ring-line">
+            {history.map((entry, index) => (
+              <div key={`${entry.clientId}-${entry.timestamp}-${entry.type}-${index}`} className="rounded-md border-l-4 border-l-[#C00000] bg-white px-3 py-3 shadow-sm ring-1 ring-line">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-ink">{entryTypeLabel(entry.type)}</p>
