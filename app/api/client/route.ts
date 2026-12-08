@@ -5,7 +5,7 @@ import { clientMutationSchema } from "@/lib/validation";
 import { deleteClientCheckIns, updateClient } from "@/lib/db";
 
 export async function PATCH(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail("Unauthorized", 401);
+  if (!(await isAdminRequest(request))) return fail("Unauthorized", 401);
 
   try {
     const payload = clientMutationSchema.parse(await request.json());
@@ -23,7 +23,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail("Unauthorized", 401);
+  if (!(await isAdminRequest(request))) return fail("Unauthorized", 401);
 
   try {
     const clientId = request.nextUrl.searchParams.get("clientId");

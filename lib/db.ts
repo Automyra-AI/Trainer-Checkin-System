@@ -215,3 +215,113 @@ export async function deleteClientCheckIns(clientId: string) {
   const rows = await sql`DELETE FROM check_ins WHERE client_id = ${clientId} RETURNING id`;
   return rows.length;
 }
+
+// Records a check-in and debits the client's balance in ONE statement, so two
+// simultaneous scans can't both read the same balance and lose a debit, and a
+// failure can never leave a check-in row without its debit (or vice versa).
+// Returns null when the client doesn't exist or its status isn't allowed.
+export async function recordCheckIn(
+  entry: Omit<CheckIn, "name" | "sessionsRemaining">,
+  allowedStatuses: ClientStatus[]
+) {
+  const sql = db();
+  const debit = SESSION_DEBIT_TYPES.includes(entry.type);
+  const rows = (await sql`
+    WITH debited AS (
+      UPDATE clients
+      SET remaining_sessions = CASE WHEN ${debit}::boolean THEN GREATEST(remaining_sessions - 1, 0)
+                                    ELSE remaining_sessions END
+      WHERE client_id = ${entry.clientId} AND status = ANY(${allowedStatuses}::text[])
+      RETURNING client_id, name, remaining_sessions
+    )
+    INSERT INTO check_ins (client_id, name, "timestamp", date, manual_override, type, sessions_remaining)
+    SELECT client_id, name, ${entry.timestamp}::timestamptz, ${entry.date}::date, ${entry.manualOverride}::boolean,
+           ${entry.type}, remaining_sessions
+    FROM debited
+    RETURNING client_id, name, "timestamp", date::text AS date, manual_override, type, sessions_remaining
+  `) as CheckInRow[];
+  return rows[0] ? rowToCheckIn(rows[0]) : null;
+}
+
+// ---------- Admin accounts ----------
+
+export type AdminUser = {
+  id: number;
+  email: string;
+  name: string;
+  passwordHash: string;
+  isActive: boolean;
+  failedAttempts: number;
+  lockedUntil: string | null;
+  sessionVersion: number;
+};
+
+type AdminRow = {
+  id: string | number;
+  email: string;
+  name: string;
+  password_hash: string;
+  is_active: boolean;
+  failed_attempts: number;
+  locked_until: string | Date | null;
+  session_version: number;
+};
+
+function rowToAdmin(row: AdminRow): AdminUser {
+  return {
+    id: Number(row.id),
+    email: row.email,
+    name: row.name,
+    passwordHash: row.password_hash,
+    isActive: row.is_active,
+    failedAttempts: Number(row.failed_attempts),
+    lockedUntil: row.locked_until ? iso(row.locked_until) : null,
+    sessionVersion: Number(row.session_version)
+  };
+}
+
+export async function getAdminByEmail(email: string) {
+  const sql = db();
+  const rows = (await sql`
+    SELECT id, email, name, password_hash, is_active, failed_attempts, locked_until, session_version
+    FROM admin_users WHERE email = ${email.trim().toLowerCase()}
+  `) as AdminRow[];
+  return rows[0] ? rowToAdmin(rows[0]) : null;
+}
+
+export async function getAdminById(id: number) {
+  const sql = db();
+  const rows = (await sql`
+    SELECT id, email, name, password_hash, is_active, failed_attempts, locked_until, session_version
+    FROM admin_users WHERE id = ${id}
+  `) as AdminRow[];
+  return rows[0] ? rowToAdmin(rows[0]) : null;
+}
+
+export const MAX_FAILED_LOGINS = 5;
+export const LOCKOUT_MINUTES = 15;
+
+export async function recordFailedLogin(id: number) {
+  const sql = db();
+  await sql`
+    WITH next AS (
+      -- An expired lock starts the count over instead of re-locking on the next typo.
+      SELECT id, CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1
+                      ELSE failed_attempts + 1 END AS attempts
+      FROM admin_users WHERE id = ${id}
+    )
+    UPDATE admin_users a
+    SET failed_attempts = next.attempts,
+        locked_until = CASE WHEN next.attempts >= ${MAX_FAILED_LOGINS}::int
+                            THEN now() + make_interval(mins => ${LOCKOUT_MINUTES}::int)
+                            WHEN a.locked_until <= now() THEN NULL
+                            ELSE a.locked_until END
+    FROM next
+    WHERE a.id = next.id
+  `;
+}
+
+export async function recordSuccessfulLogin(id: number) {
+  const sql = db();
+  await sql`UPDATE admin_users SET failed_attempts = 0, locked_until = NULL, last_login_at = now() WHERE id = ${id}`;
+}

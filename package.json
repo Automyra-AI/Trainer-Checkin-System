@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "db:migrate-sheets": "node --env-file=.env.local scripts/migrate-sheets-to-neon.mjs",
     "db:backup-sheets": "node --env-file=.env.local scripts/migrate-sheets-to-neon.mjs --backup-only",
-    "db:verify": "node --env-file=.env.local scripts/verify-neon.mjs"
+    "db:verify": "node --env-file=.env.local scripts/verify-neon.mjs",
+    "admin:create": "node --env-file=.env.local scripts/create-admin.mjs",
+    "db:schema": "node --env-file=.env.local scripts/apply-schema.mjs"
   },
   "dependencies": {
     "@googleapis/sheets": "^9.3.1",

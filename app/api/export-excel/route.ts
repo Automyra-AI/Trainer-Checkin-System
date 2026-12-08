@@ -7,7 +7,7 @@ import { getCheckIns, getClients } from "@/lib/db";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail("Unauthorized", 401);
+  if (!(await isAdminRequest(request))) return fail("Unauthorized", 401);
 
   try {
     const [clients, checkIns] = await Promise.all([getClients(true), getCheckIns()]);

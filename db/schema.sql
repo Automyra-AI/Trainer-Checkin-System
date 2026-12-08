@@ -24,3 +24,17 @@ CREATE TABLE IF NOT EXISTS check_ins (
 
 CREATE INDEX IF NOT EXISTS check_ins_client_time_idx ON check_ins (client_id, "timestamp");
 CREATE INDEX IF NOT EXISTS check_ins_date_idx ON check_ins (date);
+
+-- Admin accounts for the dashboard login. Passwords are scrypt hashes, never plain text.
+CREATE TABLE IF NOT EXISTS admin_users (
+  id               BIGSERIAL PRIMARY KEY,
+  email            TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
+  name             TEXT NOT NULL DEFAULT '',
+  password_hash    TEXT NOT NULL,
+  is_active        BOOLEAN NOT NULL DEFAULT true,
+  failed_attempts  INTEGER NOT NULL DEFAULT 0,
+  locked_until     TIMESTAMPTZ,
+  session_version  INTEGER NOT NULL DEFAULT 1,
+  last_login_at    TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);

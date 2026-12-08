@@ -14,6 +14,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  LogOut,
   ShieldCheck,
   TrendingUp,
   Trash2,
@@ -37,30 +38,30 @@ function entryTypeLabel(type: CheckInType) {
   return MANUAL_TYPES.find((item) => item.value === type)?.label ?? "QR check-in";
 }
 
-function authHeaders(tokenOverride?: string) {
-  const token =
-    tokenOverride ?? (typeof window !== "undefined" ? window.localStorage.getItem("adminToken") : "");
+// The session lives in an httpOnly cookie, which the browser sends on its own.
+const JSON_HEADERS = { "Content-Type": "application/json" };
 
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { "x-admin-token": token } : {})
-  };
+let redirectingToLogin = false;
+
+// Session expired or was revoked: clear the cookie (so middleware doesn't bounce
+// us straight back here) and go to the login page.
+async function goToLogin() {
+  if (redirectingToLogin) return;
+  redirectingToLogin = true;
+  await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+  window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
 }
 
-function normalizeAdminToken(value: string) {
-  return value
-    .trim()
-    .replace(/^ADMIN_API_TOKEN=/, "")
-    .trim()
-    .replace(/^["'`]|["'`]$/g, "");
-}
-
-async function readApi<T>(url: string, init?: RequestInit, tokenOverride?: string) {
+async function readApi<T>(url: string, init?: RequestInit) {
   const response = await fetch(url, {
     cache: "no-store",
     ...init,
-    headers: { ...authHeaders(tokenOverride), ...(init?.headers ?? {}) }
+    headers: { ...JSON_HEADERS, ...(init?.headers ?? {}) }
   });
+  if (response.status === 401) {
+    await goToLogin();
+    throw new Error("Your session has ended. Please sign in again.");
+  }
   const json = (await response.json()) as ApiResponse<T>;
   if (!json.success) throw new Error(json.error);
   return json.data;
@@ -135,12 +136,12 @@ export default function DashboardPage() {
   const [editName, setEditName] = useState("");
   const [editTotalSessions, setEditTotalSessions] = useState("0");
   const [editRemainingSessions, setEditRemainingSessions] = useState("0");
-  const [token, setToken] = useState("");
+  const [admin, setAdmin] = useState<{ email: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [unlocking, setUnlocking] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [manualDate, setManualDate] = useState(() => dateInputValue());
@@ -149,11 +150,11 @@ export default function DashboardPage() {
   const [manualError, setManualError] = useState("");
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
 
-  const load = async (tokenOverride?: string) => {
+  const load = async () => {
     try {
       setError("");
       setNotice("");
-      const next = await readApi<DashboardData>("/api/dashboard", undefined, tokenOverride);
+      const next = await readApi<DashboardData>("/api/dashboard");
       setData(next);
       setLastUpdated(new Date().toISOString());
       setSelected((current) => {
@@ -170,8 +171,8 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("adminToken") ?? "";
-    setToken(saved);
+    window.localStorage.removeItem("adminToken"); // left over from the old token login
+    readApi<{ email: string; name: string }>("/api/auth/me").then(setAdmin).catch(() => undefined);
     load();
     const timer = window.setInterval(load, 15000);
     return () => window.clearInterval(timer);
@@ -364,16 +365,10 @@ export default function DashboardPage() {
     }
   };
 
-  const saveToken = async () => {
-    const normalizedToken = normalizeAdminToken(token);
-    setToken(normalizedToken);
-    window.localStorage.setItem("adminToken", normalizedToken);
-    setUnlocking(true);
-    try {
-      await load(normalizedToken);
-    } finally {
-      setUnlocking(false);
-    }
+  const signOut = async () => {
+    setSigningOut(true);
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    window.location.replace("/login");
   };
 
   const exportExcel = async () => {
@@ -381,7 +376,11 @@ export default function DashboardPage() {
     try {
       setError("");
       setNotice("");
-      const response = await fetch("/api/export-excel", { headers: authHeaders() });
+      const response = await fetch("/api/export-excel", { cache: "no-store" });
+      if (response.status === 401) {
+        await goToLogin();
+        return;
+      }
 
       if (!response.ok) {
         const json = (await response.json().catch(() => null)) as ApiResponse | null;
@@ -405,8 +404,7 @@ export default function DashboardPage() {
     }
   };
 
-  const unauthorized = error.toLowerCase() === "unauthorized";
-  const isUnlocked = Boolean(data) && !unauthorized;
+  const isUnlocked = Boolean(data);
 
   return (
     <main className="dashboard-main min-h-screen overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
@@ -417,15 +415,16 @@ export default function DashboardPage() {
             <div className="flex flex-col gap-3 text-white md:flex-row md:items-center md:justify-between">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
                 <span className="rounded-full bg-white px-3 py-1 text-black ring-1 ring-white">Trainer Attendance</span>
-                <span className="rounded-full bg-[#C00000] px-3 py-1 text-white ring-1 ring-[#A00000]">Live Sheets Sync</span>
+                <span className="rounded-full bg-[#C00000] px-3 py-1 text-white ring-1 ring-[#A00000]">Neon Database</span>
                 <span className="rounded-full bg-white/10 px-3 py-1 text-white ring-1 ring-white/20">QR Auto Check-in</span>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Input aria-label="Admin token" placeholder="Admin token" value={token} onChange={(event) => setToken(event.target.value)} />
-                <Button variant="ghost" onClick={saveToken}>Save token</Button>
                 <Button variant="ghost" onClick={() => load()}><RefreshCw className="h-4 w-4" />Refresh</Button>
                 <Button variant="ghost" disabled={!isUnlocked || exporting} onClick={exportExcel}>
                   <Download className="h-4 w-4" />{exporting ? "Exporting..." : "Export Excel"}
+                </Button>
+                <Button variant="ghost" disabled={signingOut} onClick={signOut}>
+                  <LogOut className="h-4 w-4" />{signingOut ? "Signing out..." : "Sign out"}
                 </Button>
               </div>
             </div>
@@ -446,7 +445,7 @@ export default function DashboardPage() {
                 </p>
               </div>
               <div className="grid gap-3 rounded-lg border border-white/10 bg-white/[0.06] p-4 shadow-2xl backdrop-blur">
-                <StatusRow icon={<ShieldCheck />} label="Admin security" value={token ? "Token configured" : "Token optional"} />
+                <StatusRow icon={<ShieldCheck />} label="Signed in as" value={admin?.email ?? "Admin"} />
                 <StatusRow icon={<TrendingUp />} label="Today performance" value={`${data?.stats.totalToday ?? 0} sessions`} />
                 <StatusRow icon={<Clock3 />} label="Last refreshed" value={lastUpdated ? formatTime(lastUpdated) : "Waiting"} />
               </div>
@@ -454,23 +453,7 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        {unauthorized && (
-          <Card className="mt-6 p-5">
-            <h2 className="text-lg font-semibold text-ink">Admin access required</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              Paste the exact admin token from `.env.local`, then save it. Restart the dev server after changing
-              `.env.local` so Next.js can read the new value.
-            </p>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <Input aria-label="Admin token" placeholder="Admin token" value={token} onChange={(event) => setToken(event.target.value)} />
-              <Button disabled={unlocking || !token.trim()} onClick={saveToken}>
-                {unlocking ? "Unlocking..." : "Unlock dashboard"}
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        {error && !unauthorized && (
+        {error && (
           <div className="mt-5 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div>
         )}
 
