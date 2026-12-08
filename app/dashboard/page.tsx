@@ -22,7 +22,7 @@ import {
   X
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import type { ApiResponse, CheckIn, CheckInType, Client, DashboardData } from "@/lib/types";
 
@@ -149,22 +149,46 @@ export default function DashboardPage() {
   const [manualType, setManualType] = useState<Exclude<CheckInType, "qr_checkin">>("manual_session");
   const [manualError, setManualError] = useState("");
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
+  const selectedRef = useRef<Client | null>(null);
+  // The server values last copied into the edit fields, to tell untouched fields from edited ones.
+  const syncedRef = useRef<{ clientId: string | null; name: string; total: string; remaining: string }>({
+    clientId: null,
+    name: "",
+    total: "0",
+    remaining: "0"
+  });
+
+  // Selects a client and fills the Rename/Package/Remaining fields. A background
+  // refresh of the same client (force=false) only updates fields the trainer has
+  // not edited, so the 15-second poll can no longer wipe what they are typing.
+  const selectClient = (client: Client | null, force = true) => {
+    const previous = syncedRef.current;
+    const next = {
+      clientId: client?.clientId ?? null,
+      name: client?.name ?? "",
+      total: String(client?.totalSessions ?? 0),
+      remaining: String(client?.remainingSessions ?? 0)
+    };
+    const sameClient = !force && previous.clientId === next.clientId;
+    selectedRef.current = client;
+    syncedRef.current = next;
+    setSelected(client);
+    setEditName((current) => (sameClient && current !== previous.name ? current : next.name));
+    setEditTotalSessions((current) => (sameClient && current !== previous.total ? current : next.total));
+    setEditRemainingSessions((current) => (sameClient && current !== previous.remaining ? current : next.remaining));
+  };
 
   const load = async () => {
     try {
+      // Leave `notice` alone: actions set it and then call load(), so clearing it
+      // here wiped every success message the moment it appeared.
       setError("");
-      setNotice("");
       const next = await readApi<DashboardData>("/api/dashboard");
       setData(next);
       setLastUpdated(new Date().toISOString());
-      setSelected((current) => {
-        const updated = current ? next.clients.find((client) => client.clientId === current.clientId) : null;
-        const nextSelected = updated ?? next.clients[0] ?? null;
-        setEditName(nextSelected?.name ?? "");
-        setEditTotalSessions(String(nextSelected?.totalSessions ?? 0));
-        setEditRemainingSessions(String(nextSelected?.remainingSessions ?? 0));
-        return nextSelected;
-      });
+      const current = selectedRef.current;
+      const updated = current ? next.clients.find((client) => client.clientId === current.clientId) : null;
+      selectClient(updated ?? next.clients[0] ?? null, false);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to load dashboard");
     }
@@ -178,11 +202,19 @@ export default function DashboardPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // The manual-entry form can open on top of the session-history popup, so the
+  // two are handled together: Escape closes only the top one, and the page
+  // stays scroll-locked while either is open.
   useEffect(() => {
-    if (!manualModalOpen) return;
+    if (!manualModalOpen && !mobileSessionsOpen) return;
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) setManualModalOpen(false);
+      if (event.key !== "Escape") return;
+      if (manualModalOpen) {
+        if (!busy) setManualModalOpen(false);
+      } else {
+        setMobileSessionsOpen(false);
+      }
     };
 
     document.body.style.overflow = "hidden";
@@ -192,23 +224,7 @@ export default function DashboardPage() {
       document.body.style.overflow = "";
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, [manualModalOpen, busy]);
-
-  useEffect(() => {
-    if (!mobileSessionsOpen) return;
-
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileSessionsOpen(false);
-    };
-
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [mobileSessionsOpen]);
+  }, [manualModalOpen, mobileSessionsOpen, busy]);
 
   const filteredClients = useMemo(() => {
     const normalizedQuery = query.toLowerCase();
@@ -245,10 +261,7 @@ export default function DashboardPage() {
         method: "POST",
         body: JSON.stringify({ name: newName.trim() })
       });
-      setSelected(result.client);
-      setEditName(result.client.name);
-      setEditTotalSessions(String(result.client.totalSessions));
-      setEditRemainingSessions(String(result.client.remainingSessions));
+      selectClient(result.client);
       setNotice(`${result.client.name} was created.`);
       setNewName("");
       await load();
@@ -262,6 +275,8 @@ export default function DashboardPage() {
   const mutateClient = async (clientId: string, updates: Partial<Pick<Client, "name" | "status" | "totalSessions" | "remainingSessions">>) => {
     setBusy(true);
     try {
+      setError("");
+      setNotice("");
       await readApi("/api/client", {
         method: "PATCH",
         body: JSON.stringify({ clientId, ...updates })
@@ -514,10 +529,7 @@ export default function DashboardPage() {
                     <button
                       key={client.clientId}
                       onClick={() => {
-                        setSelected(client);
-                        setEditName(client.name);
-                        setEditTotalSessions(String(client.totalSessions));
-                        setEditRemainingSessions(String(client.remainingSessions));
+                        selectClient(client);
                         setMobileSessionsOpen(true);
                       }}
                       className={`w-full rounded-md px-3 py-3 text-left transition ${selected?.clientId === client.clientId ? "bg-black text-white shadow-sm ring-1 ring-black" : "bg-white ring-1 ring-transparent hover:bg-red-50 hover:ring-red-100"}`}
@@ -638,7 +650,7 @@ function ManualEntryDialog({
   if (!open || !client) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 px-4 py-6 backdrop-blur-sm" role="presentation">
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/55 px-4 py-6 backdrop-blur-sm" role="presentation">
       <div
         role="dialog"
         aria-modal="true"
