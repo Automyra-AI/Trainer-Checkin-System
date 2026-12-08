@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getClient } from "@/lib/db";
+import { getClient } from "@/lib/google-sheets";
 import { qrPngDataUrl } from "@/lib/qr";
 import { checkInSchema } from "@/lib/validation";
 import { fail, ok, errorMessage } from "@/lib/api-response";

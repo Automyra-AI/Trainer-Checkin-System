@@ -1,6 +1,6 @@
 # QR Trainer Attendance System
 
-Production-ready QR attendance for personal trainers, built with Next.js, TailwindCSS, Framer Motion, Vercel serverless APIs, Neon Postgres, and generated PNG QR codes.
+Production-ready QR attendance for personal trainers, built with Next.js, TailwindCSS, Framer Motion, Vercel serverless APIs, Google Sheets, and generated PNG QR codes.
 
 ## Features
 
@@ -10,34 +10,32 @@ Production-ready QR attendance for personal trainers, built with Next.js, Tailwi
 - PNG QR download per client
 - Live check-in feed with 15-second polling
 - Manual attendance entries
-- Neon Postgres as the primary database
-- Structured API responses
+- Google Sheets as the primary database
+- Structured API responses and retry handling around Sheets writes
 - Optional admin token protection for trainer APIs
 
-## Database (Neon Postgres)
+## Google Sheet
 
-1. Create a project at [neon.tech](https://neon.tech) and copy the **pooled** connection string.
-2. Put it in `.env.local` as `DATABASE_URL`.
-3. Create the tables by running `db/schema.sql` in the Neon SQL Editor, or by running the migration below (it creates the schema too).
+Create one Google Sheet and share it with your Google service account email as Editor.
 
-Tables: `clients` (one row per client) and `check_ins` (one row per check-in, linked to `clients.client_id`).
+The app creates and maintains these tabs automatically:
 
-### Moving existing data from Google Sheets
+### Clients
 
-Keep the old `GOOGLE_*` variables in `.env.local` alongside `DATABASE_URL`, then run once:
+| ClientId | Name | QrUrl | Status | CreatedAt |
 
-```bash
-npm run db:migrate-sheets
-```
+### CheckIns
 
-It upserts every client and imports check-ins (only when `check_ins` is empty, so re-running won't duplicate). Rows it can't import are listed. After that the `GOOGLE_*` variables are no longer needed.
+| ClientId | Name | Timestamp | Date | ManualOverride |
 
 ## Environment Variables
 
 Copy `.env.example` to `.env.local` for local development or add the same keys in Vercel.
 
 ```bash
-DATABASE_URL=postgresql://...neon.tech/neondb?sslmode=require
+GOOGLE_SHEETS_ID=
+GOOGLE_CLIENT_EMAIL=
+GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 BASE_URL=https://trainer-checkin-system.vercel.app
 ADMIN_API_TOKEN=
 ```

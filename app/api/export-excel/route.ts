@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { isAdminRequest } from "@/lib/auth";
 import { fail, errorMessage } from "@/lib/api-response";
 import { createClientHistoryWorkbook } from "@/lib/excel-export";
-import { getCheckIns, getClients } from "@/lib/db";
+import { getCheckIns, getClients } from "@/lib/google-sheets";
 
 export const runtime = "nodejs";
 
