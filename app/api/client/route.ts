@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { fail, ok, errorMessage } from "@/lib/api-response";
 import { isAdminRequest } from "@/lib/auth";
 import { clientMutationSchema } from "@/lib/validation";
-import { deleteClientCheckIns, updateClient } from "@/lib/google-sheets";
+import { deleteClientCheckIns, updateClient } from "@/lib/db";
 
 export async function PATCH(request: NextRequest) {
   if (!isAdminRequest(request)) return fail("Unauthorized", 401);

@@ -7,10 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate-sheets": "node --env-file=.env.local scripts/migrate-sheets-to-neon.mjs",
+    "db:backup-sheets": "node --env-file=.env.local scripts/migrate-sheets-to-neon.mjs --backup-only",
+    "db:verify": "node --env-file=.env.local scripts/verify-neon.mjs"
   },
   "dependencies": {
     "@googleapis/sheets": "^9.3.1",
+    "@neondatabase/serverless": "^1.2.2",
     "clsx": "^2.1.1",
     "framer-motion": "^12.23.24",
     "google-auth-library": "^9.15.0",

@@ -5,3 +5,6 @@ node_modules
 dist
 coverage
 *.log
+
+# Local Google Sheets backups (contain client data)
+backups/
