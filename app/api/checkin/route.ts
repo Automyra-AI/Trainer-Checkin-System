@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { appendCheckIn, deleteCheckIn, getClient, updateClient } from "@/lib/google-sheets";
+import { appendCheckIn, deleteCheckIn, getClient, updateClient } from "@/lib/db";
 import { checkInSchema, deleteCheckInSchema } from "@/lib/validation";
 import { dateKey, nowIso } from "@/lib/date";
 import { fail, ok, errorMessage } from "@/lib/api-response";
