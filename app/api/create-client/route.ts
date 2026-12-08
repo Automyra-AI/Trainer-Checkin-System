@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { randomUUID } from "crypto";
-import { addClient, getClient } from "@/lib/google-sheets";
+import { addClient, getClient } from "@/lib/db";
 import { createClientSchema } from "@/lib/validation";
 import { checkInUrl, qrPngDataUrl } from "@/lib/qr";
 import { nowIso } from "@/lib/date";
